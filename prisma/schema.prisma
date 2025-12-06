@@ -1,0 +1,617 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enums
+enum UserRole {
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum ProjectType {
+  TECHNICAL
+  BUSINESS
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+  COMPLETED
+}
+
+enum ProjectMemberRole {
+  OWNER
+  EDITOR
+  VIEWER
+}
+
+enum IntegrationType {
+  GITHUB
+  GITLAB
+  BITBUCKET
+  FIGMA
+  OTHER
+}
+
+enum TemplateRuleType {
+  SIDEBAR_NAVIGATION
+  SPLIT_PANEL
+  THREE_PANEL
+  TOC
+  WRITING_MODE
+  CANVAS_MODE
+  MIXED_MODE
+  STRUCTURED_FORM
+  VERSION_CONTROL
+  LOCKING
+  REVIEW_WORKFLOW
+  COMPLIANCE_CHECK
+  TAGGING
+  CROSS_REFERENCES
+  REPO_LINKING
+  DESIGN_EMBED
+  LIVE_PREVIEW
+  EXPORT
+  ACCESSIBILITY
+}
+
+enum TemplateVisibility {
+  ORG
+  TEAM
+  PRIVATE
+}
+
+enum SidebarItemType {
+  DOCUMENT
+  SECTION
+  FOLDER
+}
+
+enum ComplianceIssueType {
+  MISSING
+  VIOLATION
+  OUTDATED
+}
+
+enum ComplianceIssueSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum ComplianceStatus {
+  COMPLIANT
+  NON_COMPLIANT
+  PENDING
+}
+
+enum BusinessModuleType {
+  PLANNING
+  OPERATIONS
+  FINANCE
+  MARKETING
+  HR
+  CUSTOM
+}
+
+enum ChatMessageRole {
+  USER
+  ASSISTANT
+}
+
+enum ChatFlagType {
+  MISSING_INFO
+  OUTDATED
+  INACCURATE
+}
+
+enum ChatFlagSeverity {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum VisualDocType {
+  DIAGRAM
+  FLOWCHART
+  ARCHITECTURE
+  SEQUENCE
+}
+
+enum VisualDocFormat {
+  SVG
+  PNG
+  JSON
+}
+
+// Models
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  password  String
+  role      UserRole @default(MEMBER)
+  avatar    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  projectMemberships ProjectMember[]
+  createdProjects    Project[]       @relation("ProjectCreator")
+  createdDocuments   Document[]      @relation("DocumentCreator")
+  createdTemplates   Template[]      @relation("TemplateCreator")
+
+  @@index([email])
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  projects   Project[]
+  categories ProjectCategory[]
+
+  @@index([name])
+}
+
+model ProjectCategory {
+  id             String   @id @default(cuid())
+  name           String
+  description    String?
+  color          String   @default("#3b82f6")
+  organizationId String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  projects     Project[]
+
+  @@index([organizationId])
+}
+
+model Project {
+  id             String        @id @default(cuid())
+  name           String
+  description    String
+  type           ProjectType
+  status         ProjectStatus @default(ACTIVE)
+  organizationId String?
+  categoryId     String
+  createdById    String
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  // Relations
+  organization      Organization?        @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  category          ProjectCategory      @relation(fields: [categoryId], references: [id])
+  createdBy         User                 @relation("ProjectCreator", fields: [createdById], references: [id])
+  members           ProjectMember[]
+  documents         Document[]
+  integrations      ProjectIntegration[]
+  modules           BusinessModule[]
+  complianceReports ComplianceReport[]
+
+  @@index([organizationId])
+  @@index([categoryId])
+  @@index([createdById])
+  @@index([type])
+  @@index([status])
+}
+
+model ProjectMember {
+  id        String            @id @default(cuid())
+  projectId String
+  userId    String
+  role      ProjectMemberRole @default(VIEWER)
+  addedAt   DateTime          @default(now())
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([userId])
+}
+
+model ProjectIntegration {
+  id        String          @id @default(cuid())
+  projectId String
+  type      IntegrationType
+  name      String
+  url       String
+  config    Json?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model Template {
+  id          String             @id @default(cuid())
+  name        String
+  description String
+  version     Int                @default(1)
+  isPreset    Boolean            @default(false)
+  visibility  TemplateVisibility @default(PRIVATE)
+  createdById String
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  // Relations
+  createdBy User              @relation("TemplateCreator", fields: [createdById], references: [id])
+  rules     TemplateRule[]
+  metadata  TemplateMetadata?
+  documents Document[]
+
+  @@index([createdById])
+  @@index([visibility])
+  @@index([isPreset])
+}
+
+model TemplateMetadata {
+  id         String   @id @default(cuid())
+  templateId String   @unique
+  tags       String[]
+  category   String?
+  thumbnail  String?
+  preview    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  template Template @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@index([templateId])
+}
+
+model TemplateRule {
+  id         String           @id @default(cuid())
+  templateId String
+  type       TemplateRuleType
+  enabled    Boolean          @default(true)
+  config     Json             @default("{}")
+  priority   Int              @default(0)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  // Relations
+  template Template @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@index([templateId])
+  @@index([type])
+}
+
+model Document {
+  id          String   @id @default(cuid())
+  projectId   String
+  title       String
+  content     String   @default("")
+  canvasData  Json? // Store Excalidraw canvas data
+  version     Int      @default(1)
+  templateId  String?
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  project          Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  template         Template?             @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  createdBy        User                  @relation("DocumentCreator", fields: [createdById], references: [id])
+  versions         DocumentVersion[]
+  sections         DocumentSection[]
+  sidebarItems     SidebarItem[]
+  templateSnapshot TemplateSnapshot?
+  metadata         DocumentMetadata?
+  chatMessages     ChatMessage[]
+  visualDocs       VisualDocumentation[]
+  tags             DocumentTag[]
+
+  @@index([projectId])
+  @@index([templateId])
+  @@index([createdById])
+  @@index([title])
+}
+
+model TemplateSnapshot {
+  id         String   @id @default(cuid())
+  documentId String   @unique
+  templateId String
+  version    Int
+  rules      Json // Array of TemplateRule
+  createdAt  DateTime @default(now())
+
+  // Relations
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@index([templateId])
+}
+
+model DocumentVersion {
+  id          String   @id @default(cuid())
+  documentId  String
+  version     Int
+  content     String
+  changes     String?
+  createdById String
+  createdAt   DateTime @default(now())
+
+  // Relations
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, version])
+  @@index([documentId])
+}
+
+model DocumentSection {
+  id         String   @id @default(cuid())
+  documentId String
+  title      String
+  content    String
+  order      Int      @default(0)
+  parentId   String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  document Document          @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  parent   DocumentSection?  @relation("SectionHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children DocumentSection[] @relation("SectionHierarchy")
+
+  @@index([documentId])
+  @@index([parentId])
+}
+
+model SidebarItem {
+  id            String          @id @default(cuid())
+  documentId    String
+  title         String
+  type          SidebarItemType
+  order         Int             @default(0)
+  parentId      String?
+  documentRefId String? // Reference to another document if type is DOCUMENT
+  sectionId     String? // Reference to section if type is SECTION
+  icon          String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  // Relations
+  document Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  parent   SidebarItem?  @relation("SidebarHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children SidebarItem[] @relation("SidebarHierarchy")
+
+  @@index([documentId])
+  @@index([parentId])
+  @@index([type])
+}
+
+model DocumentMetadata {
+  id               String            @id @default(cuid())
+  documentId       String            @unique
+  tags             String[]
+  references       String[]
+  lastReviewed     DateTime?
+  complianceStatus ComplianceStatus?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  // Relations
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+}
+
+model DocumentTag {
+  id         String   @id @default(cuid())
+  documentId String
+  name       String
+  createdAt  DateTime @default(now())
+
+  // Relations
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, name])
+  @@index([documentId])
+  @@index([name])
+}
+
+model BusinessModule {
+  id        String             @id @default(cuid())
+  projectId String
+  name      String
+  type      BusinessModuleType
+  order     Int                @default(0)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  // Relations
+  project    Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resources  ModuleResource[]
+  checklists Checklist[]
+  workflows  Workflow[]
+
+  @@index([projectId])
+  @@index([type])
+}
+
+model ModuleResource {
+  id        String   @id @default(cuid())
+  moduleId  String
+  name      String
+  type      String // "file" | "link" | "embed"
+  url       String
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  module BusinessModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@index([moduleId])
+}
+
+model Checklist {
+  id        String   @id @default(cuid())
+  moduleId  String
+  title     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  module BusinessModule  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  items  ChecklistItem[]
+
+  @@index([moduleId])
+}
+
+model ChecklistItem {
+  id          String   @id @default(cuid())
+  checklistId String
+  text        String
+  completed   Boolean  @default(false)
+  assignedTo  String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  checklist Checklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+
+  @@index([checklistId])
+}
+
+model Workflow {
+  id        String   @id @default(cuid())
+  moduleId  String
+  name      String
+  status    String   @default("draft") // "draft" | "active" | "completed"
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  module BusinessModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  steps  WorkflowStep[]
+
+  @@index([moduleId])
+  @@index([status])
+}
+
+model WorkflowStep {
+  id          String    @id @default(cuid())
+  workflowId  String
+  name        String
+  description String?
+  status      String    @default("pending") // "pending" | "in-progress" | "completed"
+  assignedTo  String?
+  dueDate     DateTime?
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([workflowId])
+  @@index([status])
+}
+
+model ComplianceReport {
+  id          String           @id @default(cuid())
+  projectId   String
+  status      ComplianceStatus
+  generatedAt DateTime         @default(now())
+  generatedBy String // "system" or userId
+
+  // Relations
+  project Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issues  ComplianceIssue[]
+
+  @@index([projectId])
+  @@index([status])
+}
+
+model ComplianceIssue {
+  id           String                  @id @default(cuid())
+  reportId     String
+  type         ComplianceIssueType
+  severity     ComplianceIssueSeverity
+  title        String
+  description  String
+  location     String?
+  suggestedFix String?
+  resolved     Boolean                 @default(false)
+  resolvedAt   DateTime?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  // Relations
+  report ComplianceReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+  @@index([resolved])
+  @@index([severity])
+}
+
+model ChatMessage {
+  id         String          @id @default(cuid())
+  documentId String
+  role       ChatMessageRole
+  content    String
+  timestamp  DateTime        @default(now())
+
+  // Relations
+  document Document   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  flags    ChatFlag[]
+
+  @@index([documentId])
+  @@index([timestamp])
+}
+
+model ChatFlag {
+  id        String       @id @default(cuid())
+  messageId String
+  type      ChatFlagType
+
+  severity       ChatFlagSeverity
+  requiresUpdate Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+
+  // Relations
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([type])
+}
+
+model VisualDocumentation {
+  id          String          @id @default(cuid())
+  documentId  String
+  type        VisualDocType
+  data        Json
+  format      VisualDocFormat
+  generatedAt DateTime        @default(now())
+
+  // Relations
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@index([type])
+}
